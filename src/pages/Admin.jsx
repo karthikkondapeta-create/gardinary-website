@@ -43,16 +43,18 @@ export default function Admin() {
 
   const loadData = async () => {
     try {
-      const [productsSnap, subscribersSnap, showcaseSnap, discountSnap] = await Promise.all([
+      const [productsSnap, subscribersSnap, showcaseSnap, discountSnap, ordersSnap] = await Promise.all([
         getDocs(collection(db, 'products')),
         getDocs(collection(db, 'subscribers')),
         getDocs(collection(db, 'showcase')),
-        getDocs(collection(db, 'discountCodes'))
+        getDocs(collection(db, 'discountCodes')),
+        getDocs(collection(db, 'orders'))
       ])
       
       setProducts(productsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })))
       setSubscribers(subscribersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })))
       setDiscountCodes(discountSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })))
+      setOrders(ordersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })))
       
       const showcaseData = showcaseSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }))
       showcaseData.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
@@ -80,6 +82,38 @@ export default function Admin() {
       await signOut(auth)
     } catch (error) {
       console.error('Logout failed:', error)
+    }
+  }
+
+  const handleUpdateOrderStatus = async (orderId, newStatus) => {
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        status: newStatus
+      })
+      loadData()
+    } catch (error) {
+      console.error('Error updating order status:', error)
+    }
+  }
+
+  const handleAddTracking = async (orderId) => {
+    if (!trackingForm.trackingNumber) {
+      alert('Please enter a tracking number')
+      return
+    }
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        status: 'shipped',
+        trackingNumber: trackingForm.trackingNumber,
+        carrier: trackingForm.carrier,
+        shippedAt: new Date()
+      })
+      setTrackingForm({ trackingNumber: '', carrier: 'UPS' })
+      setEditingOrder(null)
+      loadData()
+      alert('Tracking info added and order marked as shipped!')
+    } catch (error) {
+      console.error('Error adding tracking:', error)
     }
   }
 
@@ -448,7 +482,7 @@ export default function Admin() {
                 <div className="grid grid-cols-4 gap-6">
                   {[
                     { label: 'Total Products', value: products.length, icon: '📦' },
-                    { label: 'Total Sales', value: '$0', icon: '💰' },
+                    { label: 'Total Orders', value: orders.length, icon: '🛒' },
                     { label: 'Subscribers', value: subscribers.length, icon: '👥' },
                     { label: 'Active Discounts', value: discountCodes.length, icon: '🏷️' },
                   ].map((stat, i) => (
@@ -836,7 +870,7 @@ export default function Admin() {
               </div>
             )}
 
-            {/* Orders (Placeholder) */}
+            {/* Orders */}
             {activeTab === 'orders' && (
               <div className="space-y-6">
                 <div className="flex justify-between items-center">
@@ -879,12 +913,12 @@ export default function Admin() {
                       <tbody>
                         {orders
                           .filter(order => orderFilter === 'all' || order.status === orderFilter)
-                          .sort((a, b) => new Date(b.createdAt?.seconds * 1000 || 0) - new Date(a.createdAt?.seconds * 1000 || 0))
+                          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
                           .map((order) => (
                             <tr key={order.id} className="border-b border-gray-200 hover:bg-stone-50">
-                              <td className="px-6 py-4 text-sm font-mono text-ink-900">{order.id.slice(0, 8)}</td>
-                              <td className="px-6 py-4 text-sm text-ink-900">{order.shippingInfo?.name || 'N/A'}</td>
-                              <td className="px-6 py-4 text-sm text-gray-600">{order.email}</td>
+                              <td className="px-6 py-4 text-sm font-mono text-ink-900">{order.orderId.slice(0, 8)}</td>
+                              <td className="px-6 py-4 text-sm text-ink-900">{order.customerName || 'N/A'}</td>
+                              <td className="px-6 py-4 text-sm text-gray-600">{order.customerEmail}</td>
                               <td className="px-6 py-4 text-sm text-ink-900">
                                 {order.items?.length || 0} item{order.items?.length !== 1 ? 's' : ''}
                               </td>
@@ -985,21 +1019,21 @@ export default function Admin() {
                         <div className="grid grid-cols-2 gap-6">
                           <div>
                             <p className="text-xs text-gray-600 uppercase tracking-wide mb-1">Customer</p>
-                            <p className="font-semibold text-ink-900">{order.shippingInfo?.name}</p>
-                            <p className="text-sm text-gray-600">{order.email}</p>
-                            <p className="text-sm text-gray-600">{order.shippingInfo?.phone}</p>
+                            <p className="font-semibold text-ink-900">{order.customerName}</p>
+                            <p className="text-sm text-gray-600">{order.customerEmail}</p>
+                            <p className="text-sm text-gray-600">{order.phone}</p>
                           </div>
                           <div>
                             <p className="text-xs text-gray-600 uppercase tracking-wide mb-1">Shipping Address</p>
-                            <p className="text-sm text-ink-900">{order.shippingInfo?.address}</p>
-                            <p className="text-sm text-ink-900">{order.shippingInfo?.city}, {order.shippingInfo?.zip}</p>
-                            <p className="text-sm text-ink-900">{order.shippingInfo?.country}</p>
+                            <p className="text-sm text-ink-900">{order.address}</p>
+                            <p className="text-sm text-ink-900">{order.city}, {order.zip}</p>
+                            <p className="text-sm text-ink-900">{order.country}</p>
                           </div>
                           <div>
                             <p className="text-xs text-gray-600 uppercase tracking-wide mb-1">Items</p>
                             {order.items?.map((item, i) => (
                               <p key={i} className="text-sm text-ink-900">
-                                {item.name} x{item.quantity} {item.selectedSize && `(${item.selectedSize})`}
+                                {item.name} x{item.quantity}
                               </p>
                             ))}
                           </div>
