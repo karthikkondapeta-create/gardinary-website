@@ -8,42 +8,25 @@ import { db } from '../lib/firebase.js'
 function PaymentForm({ cart, shippingInfo, phone, discountAmount, subtotal, shipping, tax, total, onSuccess, onError, isLoading }) {
   const [isProcessing, setIsProcessing] = useState(false)
   const [errorMessage, setErrorMessage] = useState(null)
-  const [cardNumber, setCardNumber] = useState('')
-  const [expiry, setExpiry] = useState('')
-  const [cvc, setCvc] = useState('')
 
-  const handlePayment = async (e) => {
+  const handleCheckout = async (e) => {
     e.preventDefault()
-
     setIsProcessing(true)
     setErrorMessage(null)
 
     try {
-      const stripe = window.Stripe(import.meta.env.VITE_STRIPE_PUBLIC_KEY)
-
-      // 1. Create Payment Intent via Vercel API
-      const paymentResponse = await fetch('/api/createPaymentIntent', {
+      const response = await fetch('/api/createCheckoutSession', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          amount: Math.round(total * 100),
-          email: shippingInfo.email,
-          description: `Order for ${shippingInfo.name}`
-        })
-      })
-
-      if (!paymentResponse.ok) {
-        throw new Error('Failed to create payment intent')
-      }
-
-      const { clientSecret, paymentIntentId } = await paymentResponse.json()
-
-      // 2. Create pending order via Vercel API
-      const orderResponse = await fetch('/api/createPendingOrder', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: shippingInfo.email,
+          items: cart.map(item => ({
+            id: item.id,
+            name: item.name,
+            price: item.price,
+            quantity: item.quantity,
+            selectedSize: item.selectedSize,
+            frontImage: item.frontImage
+          })),
           shippingInfo: {
             name: shippingInfo.name,
             email: shippingInfo.email,
@@ -53,100 +36,31 @@ function PaymentForm({ cart, shippingInfo, phone, discountAmount, subtotal, ship
             country: shippingInfo.country,
             phone: phone
           },
-          items: cart.map(item => ({
-            id: item.id,
-            name: item.name,
-            price: item.price,
-            quantity: item.quantity,
-            selectedSize: item.selectedSize,
-            frontImage: item.frontImage
-          })),
           subtotal: subtotal,
           shipping: shipping,
           tax: tax,
-          discount: discountAmount,
-          total: total,
-          paymentIntentId: paymentIntentId
+          total: total
         })
       })
 
-      if (!orderResponse.ok) {
-        throw new Error('Failed to create pending order')
+      if (!response.ok) {
+        throw new Error('Failed to create checkout session')
       }
 
-      const orderResult = await orderResponse.json()
-      console.log('Pending order created:', orderResult.pendingOrderId)
-
-      // 3. Confirm payment with Stripe
-      const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
-        payment_method: {
-          card: {
-            number: cardNumber.replace(/\s/g, ''),
-            exp_month: parseInt(expiry.split('/')[0]),
-            exp_year: 2000 + parseInt(expiry.split('/')[1]),
-            cvc: cvc
-          },
-          billing_details: {
-            name: shippingInfo.name,
-            email: shippingInfo.email,
-            address: {
-              line1: shippingInfo.address,
-              city: shippingInfo.city,
-              postal_code: shippingInfo.zip,
-              country: 'US'
-            }
-          }
-        }
-      })
-
-      if (error) {
-        setErrorMessage(error.message)
-        console.error('Payment error:', error)
-      } else if (paymentIntent.status === 'succeeded') {
-        console.log('Payment succeeded!')
-        localStorage.setItem('lastOrderId', orderResult.pendingOrderId)
-        localStorage.setItem('lastOrderEmail', shippingInfo.email)
-        onSuccess()
-      }
+      const { url } = await response.json()
+      window.location.href = url
     } catch (error) {
       setErrorMessage(error.message)
       console.error('Checkout error:', error)
-    } finally {
       setIsProcessing(false)
     }
   }
 
   return (
-    <form onSubmit={handlePayment} className="space-y-4">
-      <div className="bg-stone-50 p-4 rounded border border-stone-200">
-        <label className="block text-sm font-semibold text-ink-900 mb-3">Card Details</label>
-        <input
-          type="text"
-          placeholder="Card Number"
-          value={cardNumber}
-          onChange={(e) => setCardNumber(e.target.value.replace(/\s/g, '').replace(/(.{4})/g, '$1 ').trim())}
-          maxLength="19"
-          className="w-full px-3 py-2 border border-stone-300 rounded focus:outline-none focus:border-forest-600 mb-2"
-        />
-        <div className="grid grid-cols-2 gap-2">
-          <input
-            type="text"
-            placeholder="MM/YY"
-            value={expiry}
-            onChange={(e) => setExpiry(e.target.value)}
-            maxLength="5"
-            className="px-3 py-2 border border-stone-300 rounded focus:outline-none focus:border-forest-600"
-          />
-          <input
-            type="text"
-            placeholder="CVC"
-            value={cvc}
-            onChange={(e) => setCvc(e.target.value)}
-            maxLength="4"
-            className="px-3 py-2 border border-stone-300 rounded focus:outline-none focus:border-forest-600"
-          />
-        </div>
-      </div>
+    <form onSubmit={handleCheckout} className="space-y-4">
+      <p className="text-sm text-ink-600 mb-4">
+        You will be redirected to Stripe to complete your payment securely.
+      </p>
 
       {errorMessage && (
         <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
@@ -156,10 +70,10 @@ function PaymentForm({ cart, shippingInfo, phone, discountAmount, subtotal, ship
 
       <button
         type="submit"
-        disabled={isProcessing || isLoading || !cardNumber || !expiry || !cvc}
+        disabled={isProcessing || isLoading}
         className="w-full px-6 py-3 bg-forest-600 text-bone font-semibold uppercase tracking-wide hover:bg-forest-500 disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {isProcessing ? 'Processing...' : `Pay $${total.toFixed(2)}`}
+        {isProcessing ? 'Redirecting to Payment...' : `Pay $${total.toFixed(2)}`}
       </button>
     </form>
   )
@@ -188,7 +102,6 @@ export default function Cart() {
   const tax = (subtotal - discountAmount) * 0.1
   const total = subtotal + shipping + tax - discountAmount
 
-  // Auto-apply discount when cart has items
   useEffect(() => {
     const applyAutoDiscount = async () => {
       if (cart.length === 0 || discountApplied) return
@@ -279,7 +192,6 @@ export default function Cart() {
         <h1 className="font-display text-4xl mb-12 text-ink-900">Shopping Cart</h1>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Cart Items */}
           <div className="lg:col-span-2 space-y-4">
             {cart.map((item) => (
               <motion.div
@@ -320,7 +232,6 @@ export default function Cart() {
             ))}
           </div>
 
-          {/* Order Summary & Checkout */}
           <div className="bg-stone-50 p-6 rounded-lg h-fit sticky top-20">
             <h2 className="font-display text-xl mb-4 text-ink-900">Order Summary</h2>
 
