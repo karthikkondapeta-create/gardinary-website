@@ -83,7 +83,7 @@ function PaymentForm({ cart, shippingInfo, phone, discountAmount, subtotal, ship
           card: {
             number: cardNumber.replace(/\s/g, ''),
             exp_month: parseInt(expiry.split('/')[0]),
-            exp_year: parseInt(expiry.split('/')[1]),
+            exp_year: 2000 + parseInt(expiry.split('/')[1]),
             cvc: cvc
           },
           billing_details: {
