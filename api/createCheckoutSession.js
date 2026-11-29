@@ -10,6 +10,7 @@ export default async function handler(req, res) {
   try {
     const { items, shippingInfo, subtotal, shipping, tax, total } = req.body;
 
+    // Create line items for Stripe
     const line_items = items.map(item => ({
       price_data: {
         currency: 'usd',
@@ -22,6 +23,7 @@ export default async function handler(req, res) {
       quantity: item.quantity,
     }));
 
+    // Add shipping as a line item
     if (shipping > 0) {
       line_items.push({
         price_data: {
@@ -35,6 +37,7 @@ export default async function handler(req, res) {
       });
     }
 
+    // Add tax as a line item
     if (tax > 0) {
       line_items.push({
         price_data: {
@@ -48,8 +51,9 @@ export default async function handler(req, res) {
       });
     }
 
+    // Create checkout session
     const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card'],
+      allowed_payment_method_types: ['card'],
       line_items: line_items,
       mode: 'payment',
       success_url: `${process.env.VITE_SITE_URL || 'https://gardinary-website.vercel.app'}/order-confirmation?session_id={CHECKOUT_SESSION_ID}`,
