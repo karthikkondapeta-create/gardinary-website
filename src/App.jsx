@@ -6,6 +6,7 @@ import Shop from './pages/Shop.jsx'
 import About from './pages/About.jsx'
 import Contact from './pages/Contact.jsx'
 import Cart from './pages/Cart.jsx'
+import OrderConfirmation from './pages/OrderConfirmation.jsx'
 import Admin from './pages/Admin.jsx'
 
 export default function App() {
@@ -23,6 +24,7 @@ export default function App() {
                 <Route path="/about" element={<About />} />
                 <Route path="/contact" element={<Contact />} />
                 <Route path="/cart" element={<Cart />} />
+                <Route path="/order-confirmation" element={<OrderConfirmation />} />
               </Routes>
             </Layout>
           }
